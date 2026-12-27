@@ -4,7 +4,7 @@
 
 ChargeTray shows the battery levels of wireless keyboards, mice, headphones and other peripherals in the Windows 11 notification area. It runs locally, without an account or a network service.
 
-![ChargeTray showing sample battery levels in dark mode, the compact list with a Last seen timestamp in light mode, and the theme selector](docs/preview.png)
+![ChargeTray showing sample battery levels in dark mode, the compact list with a Last seen timestamp in light mode, and the theme selector](docs/overview-0.6.1.png)
 
 ## Operating system support
 

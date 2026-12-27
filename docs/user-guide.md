@@ -1,6 +1,8 @@
 # ChargeTray user guide
 
-Download the Windows x64 ZIP from [Releases](https://github.com/SelSOl/ChargeTray/releases/latest), extract it and run `ChargeTray.exe`. Look for a number or a lightning bolt near the clock. If the icon is hidden, open the tray overflow and drag it onto the taskbar.
+Download the ZIP for Windows 11 x64 from [Releases](https://github.com/SelSOl/ChargeTray/releases/latest), extract it and run `ChargeTray.exe`. Look for a number or a lightning bolt near the clock. If the icon is hidden, open the tray overflow and drag it onto the taskbar.
+
+See which [operating systems](../README.md#operating-system-support) ChargeTray supports and which are planned.
 
 ## Read the tray icon
 

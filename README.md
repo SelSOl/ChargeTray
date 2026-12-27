@@ -1,14 +1,24 @@
 # ChargeTray
 
-[Download for Windows x64](https://github.com/SelSOl/ChargeTray/releases/latest) · [User guide](docs/user-guide.md)
+[Download for Windows 11 x64](https://github.com/SelSOl/ChargeTray/releases/latest) · [OS support](#operating-system-support) · [User guide](docs/user-guide.md)
 
 ChargeTray shows the battery levels of wireless keyboards, mice, headphones and other peripherals in the Windows 11 notification area. It runs locally, without an account or a network service.
 
 ![ChargeTray panel with sample readings for a keyboard, mouse and headset](docs/preview.png)
 
+## Operating system support
+
+| Platform | Status |
+| --- | --- |
+| Windows 11 (x64) | Officially supported and tested. |
+| Windows 11 (ARM64) | No native ARM64 build is available. |
+| Windows 10 and earlier | These versions will not receive official support. |
+| Linux (Ubuntu and Linux Mint) | Support is planned. |
+| macOS | No ChargeTray port is planned because a native macOS app already shows peripheral battery levels. |
+
 ## Get started
 
-1. Download the Windows x64 ZIP from [Releases](https://github.com/SelSOl/ChargeTray/releases/latest). Extract the archive and run `ChargeTray.exe`.
+1. Download the ZIP for Windows 11 x64 from [Releases](https://github.com/SelSOl/ChargeTray/releases/latest). Extract the archive and run `ChargeTray.exe`.
 2. Find the percentage or lightning bolt beside the clock. If Windows hides it, open the tray overflow and drag the icon onto the taskbar.
 3. Left-click to see all readings. Right-click for language, refresh, startup and exit options.
 

@@ -1,6 +1,6 @@
 # ChargeTray
 
-[Русский](README.ru.md) · [Download for Windows x64](https://github.com/SelSOl/ChargeTray/releases/latest)
+[Download for Windows x64](https://github.com/SelSOl/ChargeTray/releases/latest) · [User guide](docs/user-guide.md)
 
 ChargeTray shows the battery levels of wireless keyboards, mice, headphones and other peripherals in the Windows 11 notification area. It runs locally, without an account or a network service.
 

@@ -35,7 +35,7 @@ try {
     $version = $exe.VersionInfo.ProductVersion
     $output = New-Item -ItemType Directory -Force -Path 'dist'
     $zip = Join-Path $output.FullName "ChargeTray-$version-windows-x86_64.zip"
-    $files = @($exe.FullName, 'LICENSE', 'THIRD_PARTY_NOTICES.txt', $rustNotices, 'README.md', 'README.ru.md', 'docs')
+    $files = @($exe.FullName, 'LICENSE', 'THIRD_PARTY_NOTICES.txt', $rustNotices, 'README.md', 'docs')
     Compress-Archive -LiteralPath $files -DestinationPath $zip -Force
     Get-FileHash -LiteralPath $zip -Algorithm SHA256
 } finally {

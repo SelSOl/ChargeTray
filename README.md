@@ -20,11 +20,13 @@ ChargeTray shows the battery levels of wireless keyboards, mice, headphones and 
 
 1. Download the ZIP for Windows 11 x64 from [Releases](https://github.com/SelSOl/ChargeTray/releases/latest). Extract the archive and run `ChargeTray.exe`.
 2. Find the percentage or lightning bolt beside the clock. If Windows hides it, open the tray overflow and drag the icon onto the taskbar.
-3. Left-click to see all readings. Right-click for language, refresh, startup and exit options.
+3. Left-click to see all readings. Right-click to change the view, theme, language or startup settings.
 
 The tray icon rotates through devices with a reported percentage once a minute. Hover over it to see which device is marked ▶. Amber means 11–20% and coral means 0–10%. A lightning bolt appears when no exact percentage is available. The panel still lists devices that report only a battery category.
 
-ChargeTray checks batteries every two minutes, on device changes and after wake. Opening the panel also refreshes readings older than 15 seconds. If a sleeping device disappears, wake it and press **F5**. Closing the panel keeps the tray icon running. Choose **Quit ChargeTray** to exit.
+ChargeTray checks batteries every two minutes, on device changes and after wake. Opening the panel also refreshes readings older than 15 seconds. If a keyboard stops responding, the panel keeps its last reading for up to 10 minutes. A clock and **Last seen** show when the reading was taken. The tray icon cycles through live percentages only.
+
+Wake a device and press **F5** to check it immediately. Closing the panel keeps the tray icon running. Choose **Quit ChargeTray** to exit.
 
 ## Hardware support
 
@@ -39,7 +41,11 @@ Hardware checks covered a Bolt keyboard, a HyperSpeed mouse and a Bluetooth head
 
 ## Preferences
 
-The interface follows the Windows display language by default, with English as the fallback. The globe icon opens a picker with 25 options across 23 languages. The selection takes effect immediately and is stored in `HKCU\Software\ChargeTray\Language`. The app follows the Windows light or dark theme and animation preferences.
+Select the list icon next to **…** to switch from cards to a **Compact list**. Select the grid icon to return to cards. The **Theme** menu lets you choose **System**, **Light** or **Dark**. ChargeTray remembers both preferences and respects the Windows animation setting.
+
+![Compact list in the light theme](docs/compact.png)
+
+The interface follows the Windows display language by default, with English as the fallback. The globe icon opens a picker with 25 options across 23 languages. The selection takes effect immediately and is stored in `HKCU\Software\ChargeTray\Language`.
 
 **Start with Windows** is optional. Enabling it installs a per-user copy, normally at `%LOCALAPPDATA%\Programs\ChargeTray\ChargeTray.exe`, and registers that copy under the current user's Run key. No administrator access is required. To upgrade, quit ChargeTray and run the newer executable. If startup is enabled, the installed copy updates automatically. To uninstall, turn off startup, quit and remove the installed executable.
 

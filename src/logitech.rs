@@ -8,8 +8,8 @@ const UNIFIED_BATTERY: u16 = 0x1004;
 const BATTERY_STATUS: u16 = 0x1000;
 const DEVICE_NAME: u16 = 0x0005;
 
-pub fn scan(api: &HidApi) -> Vec<Device> {
-    let mut devices = Vec::new();
+pub fn scan(api: &HidApi, reading: &mut crate::Reading) {
+    let mut receivers = Vec::new();
     let collections = api
         .device_list()
         .filter(|d| {
@@ -23,6 +23,8 @@ pub fn scan(api: &HidApi) -> Vec<Device> {
         let Some(key) = receiver_key(short) else {
             continue;
         };
+        let id = format!("{:04x}/{key}", short.product_id());
+        receivers.push(id.clone());
         let Some(long) = collections.iter().find(|d| {
             d.usage() == 2 && d.product_id() == short.product_id() && receiver_key(d) == Some(key)
         }) else {
@@ -38,12 +40,12 @@ pub fn scan(api: &HidApi) -> Vec<Device> {
             software_id: 9,
         };
         for slot in 1..=6 {
-            if let Some(device) = receiver.probe(slot) {
-                devices.push(device);
+            if let Some(device) = receiver.probe(&id, slot) {
+                reading.devices.push(device);
             }
         }
     }
-    devices
+    reading.receivers = Some(receivers);
 }
 
 // E.g. "...&Col01#b&parent&0&0000#{...}" and "...&Col02#b&parent&0&0001#{...}".
@@ -194,7 +196,7 @@ impl Receiver {
         Some((category(level), data[1] & 0x21 == 0x21))
     }
 
-    fn probe(&mut self, slot: u8) -> Option<Device> {
+    fn probe(&mut self, receiver: &str, slot: u8) -> Option<Device> {
         let mark = 0x55;
         let (name, reading) = match self.call(slot, 0, 1, [0, 0, mark]) {
             Ok(pong) if pong[0] >= 2 && pong[2] == mark => {
@@ -206,6 +208,11 @@ impl Receiver {
         };
         let (level, charging) = reading.unwrap_or((Level::Unknown, false));
         Some(Device {
+            id: crate::DeviceId::Logitech {
+                receiver: receiver.into(),
+                slot,
+            },
+            last_seen: None,
             name: name.unwrap_or_else(|| format!("Logitech #{slot}")),
             kind: None,
             link: Link::Radio,

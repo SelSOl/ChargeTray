@@ -72,7 +72,7 @@ pub fn scan() -> Result<Vec<Device>, ScanError> {
 
     Ok(devices
         .into_iter()
-        .filter_map(|(id, device)| device.into_device(container_online(&id)))
+        .filter_map(|(id, device)| device.into_device(container_online(&id), &id))
         .collect())
 }
 
@@ -96,11 +96,13 @@ struct Peripheral {
 }
 
 impl Peripheral {
-    fn into_device(self, connected: Option<bool>) -> Option<Device> {
+    fn into_device(self, connected: Option<bool>, id: &ContainerId) -> Option<Device> {
         if !connected.unwrap_or(self.node_online) {
             return None;
         }
         Some(Device {
+            id: crate::DeviceId::Bluetooth(String::from_utf16_lossy(&id[..id.len() - 1])),
+            last_seen: None,
             name: self.name?,
             kind: self.kind,
             link: Link::Bluetooth,
@@ -278,6 +280,7 @@ fn container_online(id: &ContainerId) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    const CONTAINER: ContainerId = [0; 39];
 
     #[test]
     fn audio_class_ignores_service_flags_and_rejects_unrelated_devices() {
@@ -298,7 +301,7 @@ mod tests {
                 kind: decode_audio_kind(class),
                 ..Default::default()
             }
-            .into_device(Some(true))
+            .into_device(Some(true), &CONTAINER)
             .unwrap()
         };
         assert_eq!(device("Wireless", 0x0404).kind(), Kind::Headphones);
@@ -333,8 +336,8 @@ mod tests {
             name: Some("Клавиатура".into()),
             ..Default::default()
         };
-        assert!(keyboard().into_device(None).is_none());
-        let device = keyboard().into_device(Some(true)).unwrap();
+        assert!(keyboard().into_device(None, &CONTAINER).is_none());
+        let device = keyboard().into_device(Some(true), &CONTAINER).unwrap();
         assert!(matches!(device.level, Level::Unknown));
     }
 
@@ -346,8 +349,8 @@ mod tests {
             profile_percent: Some(84),
             ..Default::default()
         };
-        assert!(headset().into_device(Some(false)).is_none());
-        let device = headset().into_device(Some(true)).unwrap();
+        assert!(headset().into_device(Some(false), &CONTAINER).is_none());
+        let device = headset().into_device(Some(true), &CONTAINER).unwrap();
         assert_eq!(device.name, "Гарнитура");
         assert!(matches!(device.level, Level::Percent(84)));
         let direct = Peripheral {
@@ -355,13 +358,13 @@ mod tests {
             ..headset()
         };
         assert!(matches!(
-            direct.into_device(None).unwrap().level,
+            direct.into_device(None, &CONTAINER).unwrap().level,
             Level::Percent(74)
         ));
         let profile_only = Peripheral {
             name: None,
             ..headset()
         };
-        assert!(profile_only.into_device(Some(true)).is_none());
+        assert!(profile_only.into_device(Some(true), &CONTAINER).is_none());
     }
 }

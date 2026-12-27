@@ -113,7 +113,7 @@ impl Motion {
                 .devices
                 .iter()
                 .zip(&new.devices)
-                .all(|(a, b)| a.name == b.name && a.link == b.link && a.level == b.level)
+                .all(|(a, b)| a.id == b.id && a.level == b.level)
         {
             return;
         }
@@ -124,7 +124,7 @@ impl Motion {
             .map(|d| {
                 old.devices
                     .iter()
-                    .find(|a| a.name == d.name && a.link == d.link)
+                    .find(|a| a.id == d.id)
                     .and_then(|a| a.level.percent())
             })
             .collect();
@@ -135,7 +135,8 @@ impl Motion {
             return target;
         }
         let start = self.from.get(idx).copied().flatten().unwrap_or(0) as f32 / 100.;
-        let t = (elapsed(now, self.gauge_start) - 55. - 65. * row as f32) / 630.;
+        // All rows, including long compact lists, must settle before the timer stops.
+        let t = (elapsed(now, self.gauge_start) - 55. - 65. * row.min(5) as f32) / 630.;
         let t = t.clamp(0., 1.);
         start + (target - start) * (1. - (1. - t).powi(3) * (1. + 3. * t))
     }
@@ -143,7 +144,7 @@ impl Motion {
         if !self.animate {
             return 0.;
         }
-        8. * (1. - ease((elapsed(now, self.opened) - 38. * row as f32) / 320.))
+        8. * (1. - ease((elapsed(now, self.opened) - 38. * row.min(5) as f32) / 320.))
     }
     pub fn spin(&self, now: u64) -> f32 {
         if !self.animate {
@@ -196,6 +197,8 @@ mod tests {
         }
         assert!((last - 0.72).abs() < 0.00001);
         assert!(!m.active(1250, false, false));
+        assert_eq!(m.gauge(1050, 11, 11, 80), 0.8);
+        assert_eq!(m.shift(1050, 11), 0.);
         m.close(1300);
         assert_eq!(m.opacity(1500), 0.);
         assert!(!m.active(1500, false, true));
@@ -203,6 +206,8 @@ mod tests {
     #[test]
     fn refresh_tracks_the_device_when_the_order_changes() {
         let device = |name: &str, value| crate::Device {
+            id: crate::DeviceId::Hid(name.as_bytes().to_vec()),
+            last_seen: None,
             name: name.into(),
             kind: None,
             level: crate::Level::Percent(value),

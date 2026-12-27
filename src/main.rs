@@ -2,12 +2,14 @@
 mod bluetooth;
 mod canvas;
 mod hardware;
+mod history;
 mod i18n;
 mod icon;
 mod install;
 mod logitech;
 mod motion;
 mod panel;
+mod preferences;
 mod razer;
 mod standard;
 mod startup;
@@ -76,14 +78,28 @@ impl Level {
 
 #[derive(Clone, Debug)]
 struct Device {
+    id: DeviceId,
     name: String,
     kind: Option<hardware::Kind>,
     link: Link,
     level: Level,
     charging: bool,
+    last_seen: Option<history::LastSeen>,
+}
+
+// Local identifiers only. Never include these in tooltips, logs or saved settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum DeviceId {
+    Logitech { receiver: String, slot: u8 },
+    Bluetooth(String),
+    Hid(Vec<u8>),
 }
 
 impl Device {
+    fn live_percent(&self) -> Option<u8> {
+        self.level.percent().filter(|_| self.last_seen.is_none())
+    }
+
     fn kind(&self) -> hardware::Kind {
         self.kind
             .unwrap_or_else(|| hardware::infer_kind(&self.name))
@@ -100,7 +116,7 @@ impl Device {
 }
 
 // Keep readings language-neutral until they reach the UI or the command line.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum ScanError {
     DeviceListChanged,
     Failed,
@@ -116,9 +132,11 @@ impl ScanError {
     }
 }
 
-#[derive(Default, Debug)]
+#[derive(Clone, Default, Debug)]
 struct Reading {
     devices: Vec<Device>,
+    // None means USB enumeration failed, not that every receiver was unplugged.
+    receivers: Option<Vec<String>>,
     errors: Vec<ScanError>,
     time: String,
 }
@@ -128,7 +146,7 @@ impl Reading {
         self.devices
             .iter()
             .enumerate()
-            .filter_map(|(i, d)| d.level.percent().map(|_| i))
+            .filter_map(|(i, d)| d.live_percent().map(|_| i))
     }
 
     fn icon_from(&self, start: usize) -> Option<usize> {
@@ -137,25 +155,20 @@ impl Reading {
             .or_else(|| self.percentage_indices().next())
     }
 
-    // The scan is sorted by name. Insertions, removals and changed levels must
-    // not restart the rotation. Match the occurrence for identical models.
+    // Slot and container identity survive reordering, even for identical models.
     fn retain_icon(&self, previous: &Self, index: usize) -> Option<usize> {
         let current = previous.devices.get(index)?;
-        let same = |d: &Device| d.name == current.name && d.link == current.link;
-        let ordinal = previous.devices[..index].iter().filter(|d| same(d)).count();
-        let (i, device) = self
-            .devices
-            .iter()
-            .enumerate()
-            .filter(|(_, d)| same(d))
-            .nth(ordinal)?;
-        device.level.percent().map(|_| i)
+        self.devices.iter().position(|d| {
+            d.id == current.id && d.link == current.link && d.live_percent().is_some()
+        })
     }
 
     fn summary(&self, detail: bool, selected: Option<usize>) -> String {
         let mut lines = Vec::new();
         for (i, d) in self.devices.iter().enumerate() {
-            let info = if detail {
+            let info = if let Some(seen) = &d.last_seen {
+                format!(" ({})", seen.label())
+            } else if detail {
                 format!(" ({})", d.connection())
             } else if d.charging {
                 " ⚡".to_owned()
@@ -185,7 +198,7 @@ fn scan() -> Reading {
     let mut data = Reading::default();
     match hidapi::HidApi::new() {
         Ok(api) => {
-            data.devices.extend(logitech::scan(&api));
+            logitech::scan(&api, &mut data);
             data.devices.extend(razer::scan(&api));
             data.devices.extend(standard::scan(&api));
         }
@@ -250,7 +263,16 @@ mod tests {
         Reading {
             devices: items
                 .iter()
-                .map(|&(name, pct)| Device {
+                .enumerate()
+                .map(|(i, &(name, pct))| Device {
+                    id: DeviceId::Hid(
+                        format!(
+                            "{name}-{}",
+                            items[..i].iter().filter(|d| d.0 == name).count()
+                        )
+                        .into_bytes(),
+                    ),
+                    last_seen: None,
                     name: name.into(),
                     kind: None,
                     link: Link::Radio,
@@ -301,6 +323,8 @@ mod tests {
         let mut reading = Reading::default();
         for level in [Level::Unknown, Level::Text(Band::Low), Level::Percent(101)] {
             reading.devices.push(Device {
+                id: DeviceId::Hid(vec![reading.devices.len() as u8]),
+                last_seen: None,
                 name: "Test".into(),
                 kind: None,
                 link: Link::Bluetooth,

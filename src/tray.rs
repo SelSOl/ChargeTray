@@ -7,6 +7,7 @@ use crate::{
     icon,
     motion::{self, Motion},
     panel::{self, Action, Layout, Screen, View},
+    preferences::{self, ThemeMode},
     startup,
 };
 use std::{
@@ -39,6 +40,7 @@ const HOTPLUG: usize = 2;
 const RETRY_ICON: usize = 3;
 const ANIMATE: usize = 4;
 const ROTATE: usize = 5;
+const EXPIRE: usize = 6;
 const ROTATE_MS: u32 = 60_000;
 const PERIOD_MS: u32 = 120_000;
 const ID: u32 = 1;
@@ -47,6 +49,8 @@ const MENU_SHOW: i32 = 1;
 const MENU_REFRESH: i32 = 2;
 const MENU_EXIT: i32 = 3;
 const MENU_STARTUP: i32 = 4;
+const MENU_COMPACT: i32 = 5;
+const MENU_THEME: i32 = 10;
 const MENU_LANGUAGE: i32 = 100;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -75,7 +79,7 @@ fn launch_installed(exe: PathBuf, launch: Launch) -> Result<(), String> {
 }
 
 /// Rebuild the menu on every click, including changes made outside ChargeTray.
-fn create_menu(autostart: Option<bool>) -> HMENU {
+fn create_menu(autostart: Option<bool>, compact: bool, theme: ThemeMode) -> HMENU {
     unsafe {
         let menu = CreatePopupMenu();
         if menu.is_null() {
@@ -105,6 +109,31 @@ fn create_menu(autostart: Option<bool>) -> HMENU {
             MENU_STARTUP as usize,
             wide(label).as_ptr(),
         );
+        AppendMenuW(
+            menu,
+            MF_STRING | if compact { MF_CHECKED } else { MF_UNCHECKED },
+            MENU_COMPACT as usize,
+            wide(t().compact).as_ptr(),
+        );
+        let themes = CreatePopupMenu();
+        if !themes.is_null() {
+            for (i, &mode) in panel::THEMES.iter().enumerate() {
+                AppendMenuW(
+                    themes,
+                    MF_STRING
+                        | if mode == theme {
+                            MF_CHECKED
+                        } else {
+                            MF_UNCHECKED
+                        },
+                    MENU_THEME as usize + i,
+                    wide(panel::theme_name(mode)).as_ptr(),
+                );
+            }
+            if AppendMenuW(menu, MF_POPUP, themes as usize, wide(t().theme).as_ptr()) == 0 {
+                DestroyMenu(themes);
+            }
+        }
         let languages = CreatePopupMenu();
         if !languages.is_null() {
             for i in 0..=i18n::ALL.len() {
@@ -256,7 +285,7 @@ fn anchor(hwnd: HWND) -> POINT {
 struct State {
     restart: Cell<Option<PathBuf>>,
     request: SyncSender<()>,
-    replies: Receiver<Reading>,
+    replies: Receiver<(Instant, Reading)>,
     data: RefCell<Reading>,
     icon_device: Cell<Option<usize>>,
     rotating: Cell<bool>,
@@ -266,6 +295,8 @@ struct State {
     motion: RefCell<Motion>,
     epoch: Instant,
     light: Cell<bool>,
+    theme: Cell<ThemeMode>,
+    compact: Cell<bool>,
     shown: Cell<bool>,
     ticking: Cell<bool>,
     manual: Cell<bool>,
@@ -293,7 +324,7 @@ impl State {
                             time: "—".into(),
                             ..Default::default()
                         });
-                    if tx.send(reading).is_err() {
+                    if tx.send((Instant::now(), reading)).is_err() {
                         break;
                     }
                     unsafe {
@@ -302,6 +333,7 @@ impl State {
                 }
             })
             .map_err(|e| e.to_string())?;
+        let compact = preferences::compact();
         Ok(Self {
             restart: Cell::new(None),
             request,
@@ -311,10 +343,12 @@ impl State {
             rotating: Cell::new(false),
             pending: Cell::new(false),
             last: Cell::new(None),
-            layout: Cell::new(Layout::new(0, 0, 96, 800)),
+            layout: Cell::new(Layout::new(0, 0, 96, 800, compact)),
             motion: RefCell::default(),
             epoch: Instant::now(),
             light: Cell::new(false),
+            theme: Cell::new(preferences::theme()),
+            compact: Cell::new(compact),
             shown: Cell::new(false),
             ticking: Cell::new(false),
             manual: Cell::new(false),
@@ -336,13 +370,18 @@ impl State {
         let data = self.data.borrow();
         let percent = selected
             .and_then(|i| data.devices.get(i))
-            .and_then(|d| d.level.percent());
+            .and_then(|d| d.live_percent());
         let tooltip = data.summary(false, selected);
         drop(data);
         update_icon(hwnd, percent, &tooltip, add);
     }
 
-    fn set_reading(&self, hwnd: HWND, reading: Reading) {
+    fn set_reading(&self, hwnd: HWND, reading: Reading, manual: bool) {
+        if self.shown.get() {
+            self.motion
+                .borrow_mut()
+                .complete(self.now(), &self.data.borrow(), &reading, manual);
+        }
         let previous = self.data.replace(reading);
         let data = self.data.borrow();
         let current = self.icon_device.get();
@@ -359,6 +398,20 @@ impl State {
             } else if !multiple && self.rotating.replace(false) {
                 KillTimer(hwnd, ROTATE);
             }
+            // Expiry only changes the snapshot. It never sends another HID ping.
+            if let Some(deadline) = data.next_expiry() {
+                let delay = deadline.saturating_duration_since(Instant::now());
+                SetTimer(hwnd, EXPIRE, delay.as_millis().max(1) as u32, None);
+            } else {
+                KillTimer(hwnd, EXPIRE);
+            }
+        }
+        drop(data);
+        self.publish_icon(hwnd, false);
+        let layout = self.layout.get();
+        if self.shown.get() && layout.screen == Screen::Devices {
+            self.arrange(layout.page, Screen::Devices);
+            self.redraw(hwnd);
         }
     }
 
@@ -397,13 +450,15 @@ impl State {
             }
             let b = mi.rcWork;
             let l = match screen {
-                Screen::Menu => Layout::menu(dpi),
+                Screen::Menu => Layout::menu(dpi, self.compact.get(), b.bottom - b.top),
+                Screen::Themes => Layout::themes(dpi),
                 Screen::Languages => Layout::languages(dpi, page, b.bottom - b.top),
                 Screen::Devices => Layout::new(
                     self.data.borrow().devices.len(),
                     page,
                     dpi,
                     b.bottom - b.top,
+                    self.compact.get(),
                 ),
             };
             self.layout.set(l);
@@ -468,6 +523,7 @@ impl State {
         let frame = View {
             layout: l,
             light: self.light.get(),
+            theme: self.theme.get(),
             pending,
             motion: &self.motion.borrow(),
             now,
@@ -498,7 +554,7 @@ impl State {
 
     fn present(&self, hwnd: HWND, screen: Screen) {
         self.origin.set(anchor(hwnd));
-        self.light.set(panel::light_theme());
+        self.light.set(panel::light_theme(self.theme.get()));
         self.pressed.set(Action::None);
         self.autostart.set(if screen == Screen::Menu {
             startup::enabled().ok()
@@ -569,6 +625,40 @@ impl State {
                 self.manual.set(true);
             }
             Action::More => self.menu(hwnd),
+            Action::Compact => {
+                let compact = !self.compact.get();
+                if let Err(e) = preferences::set_compact(compact) {
+                    show_error(&format!("{}\n{e}", t().preference_error));
+                    return;
+                }
+                self.compact.set(compact);
+                if l.screen == Screen::Devices && self.shown.get() {
+                    // Keep the first device on this page visible when row density changes.
+                    self.arrange(0, Screen::Devices);
+                    let page = l.page * l.rows / self.layout.get().rows.max(1);
+                    if page != 0 {
+                        self.arrange(page, Screen::Devices);
+                    }
+                    self.motion.borrow_mut().page(self.now());
+                    self.redraw(hwnd);
+                } else {
+                    self.open(hwnd);
+                }
+            }
+            Action::Themes => self.present(hwnd, Screen::Themes),
+            Action::SetTheme(mode) => {
+                if let Err(e) = preferences::set_theme(mode) {
+                    show_error(&format!("{}\n{e}", t().preference_error));
+                    return;
+                }
+                self.theme.set(mode);
+                self.light.set(panel::light_theme(mode));
+                if l.screen == Screen::Themes && self.shown.get() {
+                    self.menu(hwnd);
+                } else {
+                    self.redraw(hwnd);
+                }
+            }
             Action::Languages => self.present(hwnd, Screen::Languages),
             Action::Select(option) if option <= i18n::ALL.len() => {
                 if let Err(message) = i18n::select(option) {
@@ -635,7 +725,11 @@ impl State {
     fn native_menu(&self, hwnd: HWND, pt: POINT) {
         let autostart = startup::enabled();
         unsafe {
-            let menu = create_menu(autostart.as_ref().ok().copied());
+            let menu = create_menu(
+                autostart.as_ref().ok().copied(),
+                self.compact.get(),
+                self.theme.get(),
+            );
             if menu.is_null() {
                 return;
             }
@@ -659,6 +753,12 @@ impl State {
             match id {
                 MENU_SHOW => self.open(hwnd),
                 MENU_REFRESH => self.refresh(hwnd, true),
+                MENU_COMPACT => self.action(hwnd, Action::Compact),
+                n if (MENU_THEME..MENU_THEME + panel::THEMES.len() as i32).contains(&n) => self
+                    .action(
+                        hwnd,
+                        Action::SetTheme(panel::THEMES[(n - MENU_THEME) as usize]),
+                    ),
                 MENU_STARTUP => self.action(hwnd, Action::Startup),
                 MENU_EXIT => self.action(hwnd, Action::Exit),
                 n if n >= MENU_LANGUAGE => {
@@ -691,27 +791,18 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 _ => (),
             },
             READY => {
-                if let Ok(reading) = s.replies.try_recv() {
-                    let now = s.now();
-                    if s.shown.get() {
-                        s.motion.borrow_mut().complete(
-                            now,
-                            &s.data.borrow(),
-                            &reading,
-                            s.manual.get(),
-                        );
+                if let Ok((sampled_at, mut reading)) = s.replies.try_recv() {
+                    if let Some(previous_at) = s.last.replace(Some(sampled_at)) {
+                        reading.keep_keyboards(&s.data.borrow(), previous_at, Instant::now());
                     }
-                    s.set_reading(hwnd, reading);
                     s.pending.set(false);
-                    s.manual.set(false);
-                    s.last.set(Some(Instant::now()));
-                    s.publish_icon(hwnd, false);
-                    let layout = s.layout.get();
-                    if s.shown.get() && layout.screen == Screen::Devices {
-                        s.arrange(layout.page, Screen::Devices);
-                        s.redraw(hwnd);
-                    }
+                    s.set_reading(hwnd, reading, s.manual.replace(false));
                 }
+            }
+            WM_TIMER if wp == EXPIRE => {
+                let mut reading = s.data.borrow().clone();
+                reading.expire_keyboards(Instant::now());
+                s.set_reading(hwnd, reading, false);
             }
             WM_TIMER if wp == ANIMATE => s.redraw(hwnd),
             WM_TIMER if wp == ROTATE => s.rotate_icon(hwnd),
@@ -727,6 +818,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 return 1;
             }
             WM_POWERBROADCAST if wp as u32 == PBT_APMRESUMEAUTOMATIC => {
+                if s.data.borrow().next_expiry().is_some() {
+                    PostMessageW(hwnd, WM_TIMER, EXPIRE, 0);
+                }
                 SetTimer(hwnd, HOTPLUG, 2500, None);
                 return 1;
             }
@@ -805,7 +899,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 );
             }
             WM_KEYDOWN => match wp as u16 {
-                VK_ESCAPE | VK_BACK if s.layout.get().screen == Screen::Languages => s.menu(hwnd),
+                VK_ESCAPE | VK_BACK
+                    if matches!(s.layout.get().screen, Screen::Languages | Screen::Themes) =>
+                {
+                    s.menu(hwnd)
+                }
                 VK_ESCAPE => s.close(hwnd),
                 VK_F5 => s.action(hwnd, Action::Refresh),
                 key @ (VK_LEFT | VK_RIGHT) => {
@@ -833,7 +931,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     let default = match s.layout.get().screen {
                         Screen::Menu => Action::Show,
                         Screen::Devices => Action::Refresh,
-                        Screen::Languages => Action::More,
+                        Screen::Languages | Screen::Themes => Action::More,
                     };
                     s.action(
                         hwnd,
@@ -847,10 +945,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 VK_APPS => s.native_menu(hwnd, anchor(hwnd)),
                 _ => return DefWindowProcW(hwnd, msg, wp, lp),
             },
-            WM_SETTINGCHANGE | WM_DISPLAYCHANGE => {
+            WM_SETTINGCHANGE | WM_DISPLAYCHANGE | WM_THEMECHANGED => {
                 i18n::refresh_system();
                 if s.shown.get() {
-                    s.light.set(panel::light_theme());
+                    s.light.set(panel::light_theme(s.theme.get()));
                     s.motion.borrow_mut().animate = motion::animations_enabled();
                     let layout = s.layout.get();
                     s.arrange(layout.page, layout.screen);
@@ -958,8 +1056,8 @@ mod tests {
     #[test]
     fn native_menu_lists_languages_with_the_default_checked() {
         unsafe {
-            let menu = create_menu(Some(false));
-            let options = GetSubMenu(menu, 4);
+            let menu = create_menu(Some(false), false, ThemeMode::System);
+            let options = GetSubMenu(menu, 6);
             assert!(!options.is_null());
             assert_eq!(GetMenuItemCount(options) as usize, i18n::ALL.len() + 1);
             for i in 0..=i18n::ALL.len() {
@@ -971,9 +1069,32 @@ mod tests {
         }
     }
     #[test]
+    fn native_menu_checks_the_selected_view_and_only_one_theme() {
+        for mode in panel::THEMES {
+            for compact in [false, true] {
+                unsafe {
+                    let menu = create_menu(None, compact, mode);
+                    let flags = GetMenuState(menu, MENU_COMPACT as u32, MF_BYCOMMAND);
+                    assert_ne!(flags, u32::MAX);
+                    assert_eq!(flags & MF_CHECKED != 0, compact);
+                    let options = GetSubMenu(menu, 5);
+                    assert!(!options.is_null());
+                    assert_eq!(GetMenuItemCount(options) as usize, panel::THEMES.len());
+                    for (i, &item) in panel::THEMES.iter().enumerate() {
+                        let flags =
+                            GetMenuState(options, MENU_THEME as u32 + i as u32, MF_BYCOMMAND);
+                        assert_ne!(flags, u32::MAX);
+                        assert_eq!(flags & MF_CHECKED != 0, item == mode);
+                    }
+                    DestroyMenu(menu);
+                }
+            }
+        }
+    }
+    #[test]
     fn menu_checkmark_matches_startup_setting() {
         for enabled in [false, true, false] {
-            let menu = create_menu(Some(enabled));
+            let menu = create_menu(Some(enabled), false, ThemeMode::System);
             assert!(!menu.is_null());
             unsafe {
                 let flags = GetMenuState(menu, MENU_STARTUP as u32, MF_BYCOMMAND);

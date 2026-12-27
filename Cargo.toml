@@ -1,6 +1,6 @@
 [package]
 name = "charge-tray"
-version = "0.5.1"
+version = "0.6.1"
 edition = "2024"
 description = "Battery levels for Bluetooth and wireless USB peripherals in the Windows tray"
 license = "MIT"

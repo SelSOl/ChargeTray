@@ -426,137 +426,225 @@ impl Drawing<'_> {
     }
 
     fn mouse(&mut self) {
-        self.t = self.t.pre_rotate_at(-24., 50., 50.);
-        let body = path(&[
-            &[28., 15.],
-            &[34., 7., 63., 8., 71., 17.],
-            &[78., 26., 72., 36., 76., 51.],
-            &[83., 74., 74., 90., 52., 91.],
-            &[27., 92., 17., 77., 22., 57.],
-            &[26., 42., 17., 28., 28., 15.],
+        self.t = self.t.pre_rotate_at(-34., 50., 50.);
+        let base = path(&[
+            &[25., 14.],
+            &[29., 6., 58., 2., 69., 9.],
+            &[77., 15., 73., 25., 75., 42.],
+            &[76., 55., 83., 76., 70., 87.],
+            &[59., 97., 33., 96., 24., 84.],
+            &[15., 73., 20., 63., 22., 51.],
+            &[25., 34., 17., 25., 25., 14.],
             &[],
         ]);
-        self.shadow(&body, -1., 4.);
+        self.shadow(&base, -2., 3.);
         self.fill(
-            &body,
+            &base,
             linear(
-                [18., 40., 79., 46.],
-                &[0x586579, 0x141821, 0x06080e, 0x191d29, 0x7d8999],
+                [17., 52., 76., 40.],
+                &[0x474d57, 0x212933, 0x0e1219, 0x242931],
             ),
         );
-        self.line(&body, 0.95, tint(0xb9c4d2, 182));
-        let face = path(&[
-            &[30., 14.],
-            &[40., 7., 64., 10., 71., 17.],
-            &[77., 25., 72., 40., 76., 51.],
-            &[82., 74., 72., 85., 54., 85.],
-            &[36., 85., 28., 74., 31., 53.],
-            &[34., 36., 22., 27., 30., 14.],
+        self.line(&base, 0.65, tint(0xb1b5b8, 98));
+        // Rubber thumb grip, raised front and back switches.
+        let grip = path(&[
+            &[23., 28.],
+            &[34., 30.],
+            &[37., 69., 50., 89.],
+            &[33., 89., 19., 80., 21., 67.],
+            &[26., 47., 23., 28.],
             &[],
         ]);
         self.fill(
-            &face,
-            radial([44., 28., 58.], &[0x949fb1, 0x656e80, 0x373d4c, 0x211f2d]),
+            &grip,
+            radial([22., 62., 32.], &[0x3e454d, 0x242931, 0x13181e]),
         );
-        self.line(
-            &path(&[
-                &[30., 15.],
-                &[27., 24., 34., 38., 31., 53.],
-                &[29., 65., 32., 74., 39., 80.],
-            ]),
-            1.25,
-            tint(0xbed0db, 134),
-        );
-        self.line(
-            &path(&[&[34., 13.], &[45., 8., 62., 11., 69., 16.]]),
-            1.,
-            tint(0xffffff, 139),
-        );
-        self.line(
-            &path(&[&[74., 43.], &[64., 40., 50., 48., 32., 42.]]),
-            1.25,
-            tint(0x050a16, 201),
-        );
-        self.line(
-            &path(&[&[52., 10.], &[54., 26., 53., 45.]]),
-            1.7,
-            ink(0x0b1019),
-        );
-        self.fill(&round(47., 16., 11.5, 24., 5.6), ink(0x0f1422));
-        self.fill(
-            &round(48.5, 17.4, 8.5, 17.9, 4.),
-            linear(
-                [48., 20., 57., 20.],
-                &[0x397d75, 0x71eccc, 0xe3fff9, 0x60b1ac],
-            ),
-        );
-        for y in 0..5 {
-            let y = 20.7 + 2.7 * y as f32;
+        for i in 0..6 {
+            let y = 53. + i as f32 * 3.8;
             self.line(
-                &path(&[&[50., y], &[53., y - 0.8, 55.6, y]]),
-                0.8,
-                tint(0x1d3448, 151),
+                &path(&[&[23., y + 5.], &[26., y + 4., 29.9, y - 1.]]),
+                0.7,
+                tint(0x10161c, 105),
             );
         }
-        for y in [34., 46.] {
+        for y in [30., 41.] {
+            let switch = round(24.7, y, 4.4, 9.8, 1.5);
+            self.line(&switch, 1.1, ink(0x0b0e13));
             self.fill(
-                &round(24.4, y, 4.1, 10.6, 1.9),
-                linear([24., y, 28.5, y + 0.4], &[0x747f8f, 0x303743, 0x11151e]),
-            );
-            self.line(
-                &path(&[&[25., y + 1.], &[27.6, y + 0.2]]),
-                0.8,
-                ink(0x9fabba),
+                &switch,
+                linear([24., y, 28., y], &[0xb1b2b1, 0x565e68, 0x494e53, 0x393e47]),
             );
         }
-        self.line(
-            &path(&[&[40., 85.5], &[54., 91., 71., 85., 76., 74.]]),
-            1.2,
-            tint(0x9a8aff, 172),
+        let shell = path(&[
+            &[25., 15.],
+            &[28., 6., 57., 1., 69., 8.],
+            &[78., 13., 73., 25., 75., 42.],
+            &[77., 56., 82., 72., 71., 83.],
+            &[64., 90., 46., 93., 36., 84.],
+            &[23., 73., 34., 50., 29., 36.],
+            &[27., 29., 23., 22., 25., 15.],
+            &[],
+        ]);
+        self.fill(
+            &shell,
+            radial(
+                [48., 37., 55.],
+                &[0xf3f6f7, 0xf2f4f4, 0xd9dde0, 0xccd0d6, 0x808694, 0x3d4550],
+            ),
         );
+        // Split buttons with a shallow ridge along each outer edge.
+        let split = path(&[&[30., 38.8], &[42., 42., 62., 42., 74.7, 36.]]);
+        self.line(&split, 0.8, ink(0x535960));
+        self.line(
+            &path(&[&[25.8, 14.4], &[23., 21., 29., 31., 30., 38.]]),
+            0.6,
+            tint(0xffffff, 198),
+        );
+        self.line(
+            &path(&[&[31.3, 40.5], &[34.8, 52., 26., 70., 37., 82.]]),
+            0.5,
+            tint(0xf1f6ff, 96),
+        );
+        self.line(
+            &path(&[&[51., 5.6], &[53.4, 22., 54., 40.8]]),
+            1.25,
+            ink(0x252a32),
+        );
+        self.t = self.t.pre_rotate_at(-5., 52., 23.);
+        let slot = round(47.7, 11.8, 9.4, 19.5, 4.7);
+        self.line(&slot, 1., ink(0x878d93));
+        self.fill(
+            &slot,
+            linear([48., 20., 57., 20.], &[0x0d1116, 0x343a44, 0x14161b]),
+        );
+        self.fill(
+            &round(49., 13.4, 6.8, 14.9, 3.3),
+            linear(
+                [48., 22., 55.5, 22.],
+                &[0x232b30, 0x9ca3a9, 0x4c565f, 0x1e222b],
+            ),
+        );
+        for i in 0..7 {
+            let y = 15.5 + 1.75 * i as f32;
+            self.line(
+                &path(&[&[49.8, y], &[52., y - 0.8, 55., y]]),
+                0.72,
+                tint(0x101622, 224),
+            );
+        }
+        self.fill(&round(51.2, 44., 3.8, 1.5, 0.75), ink(0x68707a));
     }
 
     fn audio(&mut self) {
-        self.t = self.t.pre_rotate_at(-19., 50., 50.);
-        let band = path(&[&[18., 60.], &[7., -1., 93., -1., 82., 60.]]);
-        self.line(&band, 13., ink(0x282837));
+        self.t = self.t.pre_rotate_at(-13., 50., 50.);
+        let band = path(&[
+            &[15., 36.],
+            &[10., 26., 24., 9., 47., 9.],
+            &[69., 9., 83., 24., 81., 36.],
+        ]);
         self.line(
             &band,
-            10.5,
-            linear([24., 10., 64., 62.], &[0xc0cef1, 0x535f77, 0x989eb5]),
+            10.,
+            linear(
+                [12., 44., 85., 44.],
+                &[0x70747a, 0x36393f, 0x191a1c, 0x31343a, 0x55585d],
+            ),
         );
+        let inner = path(&[&[19., 37.], &[23., 5., 69., 4., 76., 37.]]);
         self.line(
-            &path(&[&[20., 34.], &[27., 5., 75., 0., 83., 40.]]),
-            6.,
-            ink(0xb7b4f4),
+            &inner,
+            5.4,
+            linear([19., 19., 76., 21.], &[0x454448, 0x191919, 0x343233]),
         );
-        for (x, a) in [(23., -9.), (77., 9.)] {
-            let t = self.t;
-            self.t = t.pre_rotate_at(a, x, 63.);
-            let shell = round(x - 14., 42., 28., 43., 13.);
-            self.shadow(&shell, 0., 4.);
+        let rim = path(&[
+            &[12.6, 37.],
+            &[12.6, 19., 28., 7., 47., 7.],
+            &[67., 7., 81., 21., 82., 37.],
+        ]);
+        self.line(
+            &rim,
+            6.7,
+            linear(
+                [11., 41., 86., 29.],
+                &[
+                    0x575958, 0xe1dfd9, 0xb4b1a9, 0x979797, 0xbcbab7, 0xf5f2ee, 0x777878,
+                ],
+            ),
+        );
+        for x in [13., 82.] {
             self.fill(
-                &shell,
+                &round(x - 3.5, 36., 7., 5.5, 1.),
                 linear(
-                    [x - 14., 41., x + 14., 77.],
-                    &[0xe9edff, 0x999fd6, 0x505073],
+                    [x - 3.5, 36., x + 3.5, 36.],
+                    &[0x333331, 0xc6c6c2, 0x525451],
                 ),
             );
-            let pad = x + if x > 50. { -7. } else { 7. };
             self.fill(
-                &round(pad - 9., 42., 18., 45., 9.),
+                &round(x - 2., 40., 4., 16., 1.5),
                 linear(
-                    [pad - 10., 46., pad + 10., 75.],
-                    &[0x888daa, 0x36384d, 0x151828],
+                    [x - 2., 42., x + 2., 42.],
+                    &[0x393a38, 0xf4f3ef, 0x868988, 0x414341],
                 ),
             );
-            self.line(
-                &path(&[&[pad - 7., 53.], &[pad - 7., 74.]]),
-                1.,
-                tint(0xeeedff, 128),
-            );
-            self.t = t;
         }
+        // Recessed inner face of the far earpiece.
+        let t = self.t;
+        self.t = t.pre_rotate_at(-13., 27., 60.);
+        let back = round(8., 40., 31., 40., 15.);
+        self.shadow(&back, 1., 4.);
+        self.fill(
+            &back,
+            linear(
+                [9., 40., 28., 81.],
+                &[0xf5f3ed, 0xcbc8c0, 0x747573, 0x42454b],
+            ),
+        );
+        self.fill(
+            &round(14., 39., 26., 42., 13.),
+            linear([14., 43., 23., 81.], &[0x686967, 0x262a2e, 0x11151b]),
+        );
+        let cushion = oval(31., 60., 12.5, 21.);
+        self.line(&cushion, 0.9, ink(0x1a1d1e));
+        self.fill(
+            &cushion,
+            radial([28., 48., 32.], &[0x7d7e81, 0x515254, 0x28292d, 0x161b23]),
+        );
+        self.fill(
+            &oval(32., 60., 6.5, 13.5),
+            linear([32., 47., 31., 73.], &[0x0a0d11, 0x14171a, 0x46484c]),
+        );
+        self.fill(&oval(30., 59., 4.3, 11.9), ink(0x0e1114));
+
+        // Near earpiece, soft cushion and bevelled aluminium housing.
+        self.t = t.pre_rotate_at(24., 70., 71.);
+        let pad = round(49., 47., 32., 46., 16.);
+        self.shadow(&pad, 0., 3.);
+        self.fill(
+            &pad,
+            linear(
+                [47., 58., 79., 65.],
+                &[0x919493, 0x34363d, 0x16181d, 0x101216],
+            ),
+        );
+        self.line(&pad, 0.65, tint(0xb9babb, 121));
+        self.line(&round(54., 47.5, 31., 45., 15.), 0.65, tint(0x0c1012, 190));
+        let cup = round(58., 47., 34., 46., 16.);
+        self.shadow(&cup, 0., 2.);
+        self.fill(
+            &cup,
+            linear(
+                [63., 47., 70., 93.],
+                &[0xe5e6e3, 0xb5b3b0, 0x949695, 0x4e504f, 0x242728],
+            ),
+        );
+        let cap = round(63., 48., 30., 43., 15.);
+        self.fill(
+            &cap,
+            radial([72., 55., 39.], &[0xf9f6f1, 0xdfdcd6, 0xb6b6b5, 0x737572]),
+        );
+        self.line(&cap, 0.65, tint(0xf4f4f4, 145));
+        self.fill(&round(66., 57., 1.1, 6.7, 0.55), ink(0x484c4e));
+        self.fill(&round(75., 86., 5., 0.9, 0.45), ink(0x494945));
     }
 
     fn gamepad(&mut self) {
@@ -661,13 +749,24 @@ mod tests {
 
     #[test]
     fn sprites_are_bounded_and_theme_sensitive() {
-        let mut dark = Pixmap::new(88, 88).unwrap();
-        let mut light = dark.clone();
-        draw(&mut dark, Kind::Keys, 8., 8., 72., false);
-        draw(&mut light, Kind::Keys, 8., 8., 72., true);
-        assert_ne!(dark.data(), light.data());
-        assert_eq!(dark.pixel(7, 44).unwrap().alpha(), 0);
-        assert_eq!(dark.pixel(80, 44).unwrap().alpha(), 0);
-        assert!(dark.pixel(44, 44).unwrap().alpha() > 0);
+        for size in [36, 78] {
+            for kind in [Kind::Keys, Kind::Mouse, Kind::Headphones] {
+                let mut dark = Pixmap::new(size + 16, size + 16).unwrap();
+                let mut light = dark.clone();
+                draw(&mut dark, kind, 8., 8., size as f32, false);
+                draw(&mut light, kind, 8., 8., size as f32, true);
+                assert_ne!(dark.data(), light.data());
+                let mid = 8 + size / 2;
+                assert_eq!(dark.pixel(7, mid).unwrap().alpha(), 0);
+                assert_eq!(dark.pixel(8 + size, mid).unwrap().alpha(), 0);
+                let center = dark.pixel(mid, mid).unwrap().alpha();
+                if kind == Kind::Headphones {
+                    // The space between the ear cushions must stay open in list view.
+                    assert!(center < 64);
+                } else {
+                    assert!(center > 0);
+                }
+            }
+        }
     }
 }

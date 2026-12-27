@@ -123,6 +123,8 @@ pub fn scan(api: &HidApi) -> Vec<Device> {
             && matches!(level, Level::Percent(_))
             && hid.as_ref().and_then(|h| Query::Charging.read(h, pid)) == Some(1);
         devices.push(Device {
+            id: crate::DeviceId::Hid(info.path().to_bytes().to_vec()),
+            last_seen: None,
             name: format!("Razer {model}"),
             kind: None,
             link: if pid == radio { Link::Radio } else { Link::Usb },

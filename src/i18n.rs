@@ -191,6 +191,36 @@ mod tests {
     }
 
     #[test]
+    fn compact_controls_follow_the_writing_direction_at_each_scale() {
+        use crate::{
+            canvas::SHADOW,
+            panel::{Action, Layout},
+        };
+        for tag in ["en", "ar"] {
+            CHOICE.set(index(tag).unwrap() + 1);
+            for dpi in [96, 120, 144, 168, 192] {
+                let l = Layout::new(24, 0, dpi, 680, true);
+                assert!(l.px(l.height + 2 * SHADOW) <= 680);
+                let hit = |x, y| {
+                    l.hit(
+                        l.px(SHADOW + if rtl() { l.width - x } else { x }),
+                        l.px(SHADOW + y),
+                    )
+                };
+                assert_eq!(hit(176, 29), Action::Prev);
+                assert_eq!(hit(253, 29), Action::Next);
+                assert_eq!(hit(292, 29), Action::Compact);
+                assert_eq!(hit(332, 29), Action::More);
+                assert_eq!(hit(372, 29), Action::Close);
+                assert_eq!(hit(320, l.height - 32), Action::Refresh);
+                for i in 0..l.rows {
+                    assert_eq!(hit(85, 82 + 48 * i as i32), Action::Device(i));
+                }
+            }
+        }
+        CHOICE.set(0);
+    }
+    #[test]
     fn regional_variants_and_fallback() {
         for (locale, expected) in [
             ("zh-SG", "zh-Hans"),

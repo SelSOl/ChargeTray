@@ -5,6 +5,7 @@ use crate::{
     hardware,
     i18n::{self, t},
     motion::Motion,
+    preferences::ThemeMode,
 };
 use std::{
     cell::RefCell,
@@ -20,12 +21,28 @@ const WIDTH: i32 = 454;
 const HEADER: i32 = 68;
 const ROW: i32 = 114;
 const FOOTER: i32 = 54;
-const QUICK: [Action; 5] = [
+const LIST_WIDTH: i32 = 404;
+const LIST_HEADER: i32 = 58;
+const LIST_ROW: i32 = 48;
+const LIST_GAP: i32 = 8;
+const MENU_HEADER: i32 = 58;
+const MENU_BOTTOM: i32 = 8;
+const EXIT_GAP: i32 = 8;
+const MENU_STEP: i32 = 44;
+const QUICK: [Action; 7] = [
     Action::Show,
     Action::Refresh,
+    Action::Compact,
+    Action::Themes,
     Action::Startup,
     Action::Languages,
     Action::Exit,
+];
+pub const THEMES: [ThemeMode; 3] = [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark];
+const THEME_ACTIONS: [Action; 3] = [
+    Action::SetTheme(THEMES[0]),
+    Action::SetTheme(THEMES[1]),
+    Action::SetTheme(THEMES[2]),
 ];
 const LANG_ROW: i32 = 35;
 const LANG_COL: i32 = 216;
@@ -34,6 +51,7 @@ const LANG_COL: i32 = 216;
 pub enum Screen {
     Devices,
     Menu,
+    Themes,
     Languages,
 }
 
@@ -45,6 +63,9 @@ pub enum Action {
     Next,
     More,
     Show,
+    Compact,
+    Themes,
+    SetTheme(ThemeMode),
     Startup,
     Languages,
     Select(usize),
@@ -63,32 +84,67 @@ pub struct Layout {
     pub height: i32,
     pub width: i32,
     pub screen: Screen,
+    pub compact: bool,
 }
 impl Layout {
-    pub fn new(count: usize, page: usize, dpi: u32, available: i32) -> Self {
-        let fit = ((available * 96 / dpi as i32 - HEADER - FOOTER - 2 * SHADOW) / ROW).clamp(1, 6)
-            as usize;
+    pub fn new(count: usize, page: usize, dpi: u32, available: i32, compact: bool) -> Self {
+        let (width, header, row, gap, limit) = if compact {
+            (LIST_WIDTH, LIST_HEADER, LIST_ROW, LIST_GAP, 12)
+        } else {
+            (WIDTH, HEADER, ROW, 0, 6)
+        };
+        let space = available * 96 / dpi as i32 - header - FOOTER - gap - 2 * SHADOW;
+        let fit = (space / row).clamp(1, limit) as usize;
         let pages = count.div_ceil(fit).max(1);
-        let rows = count.clamp(1, fit);
+        // Balance list pages and keep the pager under the pointer on the last page.
+        let rows = if compact {
+            count.div_ceil(pages)
+        } else {
+            count.min(fit)
+        };
+        let page = page.min(pages - 1);
+        let body = if count == 0 {
+            ROW
+        } else {
+            row * rows as i32 + gap
+        };
         Self {
             dpi,
-            page: page.min(pages - 1),
+            page,
             rows,
             pages,
-            width: WIDTH,
-            height: HEADER + ROW * rows as i32 + FOOTER,
+            width,
+            height: header + body + FOOTER,
             screen: Screen::Devices,
+            compact,
         }
     }
-    pub fn menu(dpi: u32) -> Self {
-        Self {
+    pub fn menu(dpi: u32, compact: bool, available: i32) -> Self {
+        let mut layout = Self {
             dpi,
             page: 0,
             rows: 0,
             pages: 1,
             width: 334,
-            height: 294,
+            height: MENU_HEADER + MENU_BOTTOM + EXIT_GAP,
             screen: Screen::Menu,
+            compact,
+        };
+        let space = available * 96 / dpi as i32 - 2 * SHADOW - layout.height;
+        let step = (space / QUICK.len() as i32).clamp(28, MENU_STEP);
+        layout.height += step * QUICK.len() as i32;
+        layout
+    }
+    pub fn themes(dpi: u32) -> Self {
+        Self {
+            screen: Screen::Themes,
+            height: MENU_HEADER + MENU_BOTTOM + MENU_STEP * THEMES.len() as i32,
+            dpi,
+            page: 0,
+            rows: 0,
+            pages: 1,
+            width: 334,
+            compact: false,
         }
     }
     pub fn languages(dpi: u32, page: usize, available: i32) -> Self {
@@ -105,7 +161,35 @@ impl Layout {
             width: WIDTH,
             height: HEADER + rows as i32 * LANG_ROW + 12,
             screen: Screen::Languages,
+            compact: false,
         }
+    }
+
+    fn menu_actions(&self) -> &'static [Action] {
+        match self.screen {
+            Screen::Menu => &QUICK,
+            Screen::Themes => &THEME_ACTIONS,
+            _ => &[],
+        }
+    }
+    fn menu_row(&self, i: usize) -> std::ops::Range<i32> {
+        let actions = self.menu_actions();
+        let gap = if self.screen == Screen::Menu {
+            EXIT_GAP
+        } else {
+            0
+        };
+        let step = (self.height - MENU_HEADER - MENU_BOTTOM - gap) / actions.len() as i32;
+        let top = MENU_HEADER + step * i as i32 + if actions[i] == Action::Exit { gap } else { 0 };
+        top..top + step - 2
+    }
+    fn pager(&self) -> (i32, i32) {
+        let right = if self.screen == Screen::Languages {
+            329
+        } else {
+            self.width - 151
+        };
+        (right - 77, right)
     }
 
     pub fn px(&self, n: i32) -> i32 {
@@ -121,10 +205,13 @@ impl Layout {
         if (self.width - 52..self.width - 12).contains(&x) && (10..52).contains(&y) {
             return Action::Close;
         }
-        if self.screen == Screen::Menu {
+        if self.screen == Screen::Themes && (12..52).contains(&x) && (10..52).contains(&y) {
+            return Action::More;
+        }
+        if !self.menu_actions().is_empty() {
             if (10..self.width - 10).contains(&x) {
-                for (i, &action) in QUICK.iter().enumerate() {
-                    if (menu_top(i)..menu_top(i) + 42).contains(&y) {
+                for (i, &action) in self.menu_actions().iter().enumerate() {
+                    if self.menu_row(i).contains(&y) {
                         return action;
                     }
                 }
@@ -132,16 +219,20 @@ impl Layout {
             return Action::None;
         }
         if (12..54).contains(&y) {
-            if (self.screen == Screen::Devices && (362..402).contains(&x))
+            if self.screen == Screen::Devices && (self.width - 132..self.width - 92).contains(&x) {
+                return Action::Compact;
+            }
+            if (self.screen == Screen::Devices && (self.width - 92..self.width - 52).contains(&x))
                 || (self.screen == Screen::Languages && (12..52).contains(&x))
             {
                 return Action::More;
             }
             if self.pages > 1 {
-                if (235..269).contains(&x) {
+                let (prev, next) = self.pager();
+                if (prev - 17..prev + 17).contains(&x) {
                     return Action::Prev;
                 }
-                if (312..346).contains(&x) {
+                if (next - 17..next + 17).contains(&x) {
                     return Action::Next;
                 }
             }
@@ -161,11 +252,20 @@ impl Layout {
             return Action::None;
         }
         if (self.height - 50..self.height - 14).contains(&y)
-            && (WIDTH - 144..WIDTH - 16).contains(&x)
+            && (self.width - 144..self.width - 16).contains(&x)
         {
             return Action::Refresh;
         }
-        if (14..WIDTH - 14).contains(&x)
+        if self.rows == 0 {
+            return Action::None;
+        }
+        if self.compact {
+            if (14..self.width - 14).contains(&x)
+                && (LIST_HEADER..self.height - FOOTER - LIST_GAP).contains(&y)
+            {
+                return Action::Device(((y - LIST_HEADER) / LIST_ROW) as usize);
+            }
+        } else if (14..WIDTH - 14).contains(&x)
             && (HEADER..self.height - FOOTER).contains(&y)
             && (y - HEADER) % ROW < ROW - 10
         {
@@ -184,18 +284,24 @@ impl Layout {
             };
             return Action::Select((origin as isize + step).rem_euclid(count) as usize);
         }
-        let list: &[Action] = if self.screen == Screen::Menu {
-            &QUICK
+        let list: &[Action] = if !self.menu_actions().is_empty() {
+            self.menu_actions()
         } else if self.pages > 1 {
             &[
                 Action::Refresh,
                 Action::Prev,
                 Action::Next,
+                Action::Compact,
                 Action::More,
                 Action::Close,
             ]
         } else {
-            &[Action::Refresh, Action::More, Action::Close]
+            &[
+                Action::Refresh,
+                Action::Compact,
+                Action::More,
+                Action::Close,
+            ]
         };
         let pos = list.iter().position(|&a| a == current);
         if step < 0 {
@@ -205,11 +311,20 @@ impl Layout {
         }
     }
 }
-fn menu_top(i: usize) -> i32 {
-    [58, 102, 146, 190, 242][i]
+pub fn theme_name(mode: ThemeMode) -> &'static str {
+    match mode {
+        ThemeMode::System => t().system_theme,
+        ThemeMode::Light => t().light,
+        ThemeMode::Dark => t().dark,
+    }
 }
 
-pub fn light_theme() -> bool {
+pub fn light_theme(mode: ThemeMode) -> bool {
+    match mode {
+        ThemeMode::Light => return true,
+        ThemeMode::Dark => return false,
+        ThemeMode::System => {}
+    }
     let (mut value, mut size) = (1u32, 4);
     unsafe {
         RegGetValueW(
@@ -359,6 +474,67 @@ fn globe(c: &mut Canvas, x: f32, y: f32, color: u32) {
     c.line(&[(x - 7.5, y), (x + 7.5, y)], 1.3, color);
 }
 
+fn view_icon(c: &mut Canvas, x: f32, y: f32, color: u32, cards: bool) {
+    if cards {
+        for u in [-4.6, 4.6] {
+            for v in [-4.6, 4.6] {
+                c.stroke(
+                    &rounded([x + u - 3.1, y + v - 3.1, 6.2, 6.2], 1.5),
+                    &solid(color, 1.),
+                    1.45,
+                );
+            }
+        }
+    } else {
+        for dy in [-5.6, 0., 5.6] {
+            c.circle(x - 7., y + dy, 1.25, color, 1.);
+            c.line(&[(x - 2.7, y + dy), (x + 7.5, y + dy)], 1.65, color);
+        }
+    }
+}
+
+fn theme_icon(c: &mut Canvas, x: f32, y: f32, mode: ThemeMode, color: u32) {
+    let paint = solid(color, 1.);
+    match mode {
+        ThemeMode::System => {
+            c.stroke(&PathBuilder::from_circle(x, y, 7.7).unwrap(), &paint, 1.55);
+            c.fill(&arc(x, y, 6., FRAC_PI_2, PI), &paint);
+        }
+        ThemeMode::Light => {
+            c.stroke(&PathBuilder::from_circle(x, y, 4.).unwrap(), &paint, 1.45);
+            for i in 0..8 {
+                let (u, v) = (i as f32 * TAU / 8.).sin_cos();
+                c.line(
+                    &[(x + 6.6 * u, y + 6.6 * v), (x + 8.8 * u, y + 8.8 * v)],
+                    1.5,
+                    color,
+                );
+            }
+        }
+        ThemeMode::Dark => {
+            let mut path = PathBuilder::new();
+            path.move_to(x + 7.6, y + 2.7);
+            path.cubic_to(x + 3.6, y + 12.6, x - 12., y + 7.3, x - 6.9, y - 3.6);
+            path.quad_to(x - 5.3, y - 6.9, x - 1., y - 7.9);
+            path.cubic_to(x - 4.1, y - 2.9, x + 0.2, y + 4.8, x + 7.6, y + 2.7);
+            c.stroke(&path.finish().unwrap(), &paint, 1.55);
+        }
+    }
+}
+
+fn clock(c: &mut Canvas, x: f32, y: f32, color: u32) {
+    c.stroke(
+        &PathBuilder::from_circle(x, y, 6.6).unwrap(),
+        &solid(color, 1.),
+        1.35,
+    );
+    c.line(
+        &[(x, y - 3.6), (x, y + 0.3), (x + 2.55, y + 1.9)],
+        1.35,
+        color,
+    );
+}
+
 fn connection(c: &mut Canvas, x: f32, y: f32, link: Link, color: u32) {
     match link {
         Link::Radio => {
@@ -370,11 +546,20 @@ fn connection(c: &mut Canvas, x: f32, y: f32, link: Link, color: u32) {
             c.circle(x, y, 1.65, color, 1.);
         }
         Link::Bluetooth => {
-            // A pair of linked loops. The adjacent label names the transport.
-            for dx in [-3.6, 3.6] {
-                let loop_path = rounded([x + dx - 4.1, y - 3.1, 8.2, 6.2], 3.1);
-                c.stroke(&loop_path, &solid(color, 1.), 1.5);
-            }
+            // Counter the layout mirror so the Bluetooth symbol stays upright in RTL.
+            let dx = if i18n::rtl() { -4.5 } else { 4.5 };
+            c.line(
+                &[
+                    (x - dx, y - 4.5),
+                    (x + dx, y + 4.5),
+                    (x, y + 9.),
+                    (x, y - 9.),
+                    (x + dx, y - 4.5),
+                    (x - dx, y + 4.5),
+                ],
+                1.65,
+                color,
+            );
         }
         Link::Usb => {
             c.line(
@@ -439,6 +624,7 @@ thread_local! {static BASE: RefCell<Option<Base>>= const {RefCell::new(None)};}
 pub struct View<'a> {
     pub layout: Layout,
     pub light: bool,
+    pub theme: ThemeMode,
     pub pending: bool,
     pub motion: &'a Motion,
     pub now: u64,
@@ -492,12 +678,12 @@ impl View<'_> {
     }
 
     fn header(&self, c: &mut Canvas, p: &Theme) {
-        let menu = self.layout.screen == Screen::Menu;
-        let picking = self.layout.screen == Screen::Languages;
-        let y = if menu { 30. } else { 34. };
-        let s = if menu { 26. } else { 32. };
+        let l = self.layout;
+        let small = l.compact || !l.menu_actions().is_empty();
+        let y = if small { 29. } else { 34. };
+        let s = if small { 26. } else { 32. };
         let icon = [19., y - s / 2., s, s];
-        if picking {
+        if matches!(l.screen, Screen::Languages | Screen::Themes) {
             let h = self.hot(Action::More);
             c.pill([15., y - 17., 34., 34.], 11., p.accent, 0.07 + h * 0.15);
             c.line(&[(35., y - 6.), (29., y), (35., y + 6.)], 2., p.accent);
@@ -508,10 +694,20 @@ impl View<'_> {
             );
             bolt(c, icon[0], icon[1], s, 0x092229);
         }
+        let title_x = icon[0] + s + 10.;
+        let title_end = if l.pages > 1 {
+            l.pager().0 - 20
+        } else {
+            l.width - 55
+        };
         c.label(
-            [icon[0] + s + 10., y - 17., 170., 34.],
-            if picking { t().language } else { "ChargeTray" },
-            if menu { -17. } else { -20. },
+            [title_x, y - 17., title_end as f32 - title_x, 34.],
+            match l.screen {
+                Screen::Languages => t().language,
+                Screen::Themes => t().theme,
+                _ => "ChargeTray",
+            },
+            if small { -17. } else { -20. },
             p.text,
             false,
         );
@@ -530,6 +726,7 @@ impl View<'_> {
             );
             let y = if self.pressed == a { y + 1. } else { y };
             match a {
+                Action::Compact => view_icon(c, x, y, fg, l.compact),
                 Action::Close => {
                     for d in [-5., 5.] {
                         c.line(&[(x - 5., y - d), (x + 5., y + d)], 1.65, fg);
@@ -551,14 +748,16 @@ impl View<'_> {
             }
         };
         button(Action::Close, self.layout.width as f32 - 32.);
-        if !menu && !picking {
-            button(Action::More, 382.);
+        if l.screen == Screen::Devices {
+            button(Action::Compact, (l.width - 112) as f32);
+            button(Action::More, (l.width - 72) as f32);
         }
         if self.layout.pages > 1 {
-            button(Action::Prev, 252.);
-            button(Action::Next, 329.);
+            let (prev, next) = l.pager();
+            button(Action::Prev, prev as f32);
+            button(Action::Next, next as f32);
             c.label(
-                [269., y - 12., 43., 24.],
+                [(prev + 17) as f32, y - 12., 43., 24.],
                 format!("{}/{}", self.layout.page + 1, self.layout.pages),
                 13.,
                 p.muted,
@@ -570,7 +769,7 @@ impl View<'_> {
     fn device(&self, c: &mut Canvas, p: &Theme, d: &Device, row: usize) {
         let idx = self.layout.page * self.layout.rows + row;
         let number = d.level.percent();
-        let color = p.color(number, idx);
+        let color = p.color(d.live_percent(), idx);
         let hover = self.hot(Action::Device(row));
         let y = (HEADER + ROW * row as i32) as f32 + self.motion.shift(self.now, row);
         let tile = rounded([14., y, WIDTH as f32 - 28., 104.], 15.);
@@ -611,33 +810,44 @@ impl View<'_> {
             false,
         );
         let baseline = y + 76. + offset;
-        connection(c, 125., baseline, d.link, p.muted);
-        c.label(
-            [
-                139.,
-                baseline - 10.,
-                if d.charging { 85. } else { 165. },
-                20.,
-            ],
-            d.link.label(),
-            13.,
-            p.muted,
-            false,
-        );
-        if d.charging {
-            let x = match d.link {
-                Link::Radio => 228.,
-                Link::Usb => 171.,
-                Link::Bluetooth => 212.,
-            };
-            bolt(c, x, baseline - 8., 16., p.accent);
+        if let Some(seen) = &d.last_seen {
+            clock(c, 125., baseline, p.muted);
             c.label(
-                [x + 17., baseline - 10., 93., 20.],
-                t().charging,
-                12.5,
-                p.accent,
+                [139., baseline - 10., w - 22., 20.],
+                seen.label(),
+                13.,
+                p.muted,
                 false,
             );
+        } else {
+            connection(c, 125., baseline, d.link, p.muted);
+            c.label(
+                [
+                    139.,
+                    baseline - 10.,
+                    if d.charging { 85. } else { 165. },
+                    20.,
+                ],
+                d.link.label(),
+                13.,
+                p.muted,
+                false,
+            );
+            if d.charging {
+                let x = match d.link {
+                    Link::Radio => 228.,
+                    Link::Usb => 171.,
+                    Link::Bluetooth => 212.,
+                };
+                bolt(c, x, baseline - 8., 16., p.accent);
+                c.label(
+                    [x + 17., baseline - 10., 93., 20.],
+                    t().charging,
+                    12.5,
+                    p.accent,
+                    false,
+                );
+            }
         }
         let (cx, cy) = (387., y + 52.);
         if let Some(n) = number {
@@ -666,7 +876,11 @@ impl View<'_> {
                 [cx - 30., cy - 16., 60., 32.],
                 format!("{n}%"),
                 if n == 100 { -18. } else { -20. },
-                if n <= 20 { color } else { p.text },
+                if n <= 20 || d.last_seen.is_some() {
+                    color
+                } else {
+                    p.text
+                },
                 true,
             );
         } else {
@@ -680,8 +894,116 @@ impl View<'_> {
         }
     }
 
+    fn compact_list(&self, c: &mut Canvas, p: &Theme, devices: &[Device]) {
+        let l = self.layout;
+        let first = l.page * l.rows;
+        let items = devices.iter().skip(first).take(l.rows);
+        if items.len() == 0 {
+            return;
+        }
+        let top = LIST_HEADER as f32;
+        let width = (l.width - 28) as f32;
+        let height = (LIST_ROW as usize * items.len()) as f32;
+        let sheet = rounded([14., top, width, height], 14.);
+        c.fill(&sheet, &solid(p.surface, 1.));
+        c.stroke(&sheet, &solid(p.line, 0.85), 1. / c.scale);
+        for (row, device) in items.enumerate() {
+            let idx = first + row;
+            let level = device.level.percent();
+            let color = p.color(device.live_percent(), idx);
+            let hover = self.hot(Action::Device(row));
+            let y = top + (row as i32 * LIST_ROW) as f32;
+            let mid = y + LIST_ROW as f32 * 0.5 + self.motion.shift(self.now, row) * 0.4;
+            if row > 0 {
+                c.pill([63., y, width - 63., 1. / c.scale], 0., p.line, 0.9);
+            }
+            if hover > 0. {
+                c.pill(
+                    [17., y + 3., width - 6., LIST_ROW as f32 - 6.],
+                    10.,
+                    color,
+                    0.09 * hover,
+                );
+            }
+            let x = c.px(20.);
+            let icon_y = c.px(mid - 18. - hover);
+            hardware::draw(
+                &mut c.pix,
+                device.kind(),
+                x,
+                icon_y,
+                36. * c.scale,
+                self.light,
+            );
+            // Make room for a long model number before shrinking the type.
+            let name = if device.name.chars().count() > 23 {
+                identity(&device.name).1
+            } else {
+                &device.name
+            };
+            let link_x = if device.charging { 244. } else { 254. };
+            let mut title_y = mid;
+            if let Some(seen) = &device.last_seen {
+                title_y -= 9.;
+                c.label(
+                    [63., mid + 1., 179., 19.],
+                    seen.label(),
+                    12.,
+                    p.muted,
+                    false,
+                );
+                clock(c, link_x, mid, p.muted);
+            } else {
+                connection(c, link_x, mid, device.link, p.muted);
+            }
+            c.label(
+                [63., title_y - 11., link_x - 76., 22.],
+                name,
+                -14.5,
+                p.text,
+                false,
+            );
+            if device.charging {
+                bolt(c, 254., mid - 9., 18., p.accent);
+            }
+            if let Some(n) = level {
+                let progress = self.motion.gauge(self.now, idx, row, n);
+                let track = [276., mid - 3., 54., 6.];
+                c.pill(track, 3., tint(p.surface, color, 0.18), 1.);
+                if progress > 0.0001 {
+                    c.pill(
+                        [track[0], track[1], track[2] * progress, track[3]],
+                        3.,
+                        color,
+                        1.,
+                    );
+                }
+                c.label(
+                    [333., mid - 13., 54., 26.],
+                    format!("{n}%"),
+                    -15.5,
+                    if n <= 20 || device.last_seen.is_some() {
+                        color
+                    } else {
+                        p.text
+                    },
+                    true,
+                );
+            } else {
+                c.label(
+                    [273., mid - 13., 109., 26.],
+                    device.level.label(),
+                    -13.,
+                    p.muted,
+                    true,
+                );
+            }
+        }
+    }
+
     fn footer(&self, c: &mut Canvas, p: &Theme, data: &Reading) {
         let y = self.layout.height as f32 - 32.;
+        let left = self.layout.width as f32 - 144.;
         let good = self.motion.success(self.now);
         let status = if data.time.is_empty() {
             t().initial.into()
@@ -694,18 +1016,8 @@ impl View<'_> {
         } else {
             t().updated.replace("{time}", &data.time)
         };
-        c.label([43., y - 12., 245., 24.], status, 13., p.muted, false);
-        let x = 28.;
-        c.stroke(
-            &PathBuilder::from_circle(x, y, 6.6).unwrap(),
-            &solid(p.muted, 1.),
-            1.35,
-        );
-        c.line(
-            &[(x, y - 3.6), (x, y + 0.3), (x + 2.55, y + 1.9)],
-            1.35,
-            p.muted,
-        );
+        c.label([43., y - 12., left - 56., 24.], status, 13., p.muted, false);
+        clock(c, 28., y, p.muted);
         let hover = self.hot(Action::Refresh);
         let y = y + if self.pressed == Action::Refresh {
             1.5
@@ -717,11 +1029,11 @@ impl View<'_> {
             p.accent,
             if self.light { 0.10 } else { 0.12 } + hover * 0.095,
         );
-        let shape = rounded([310., y - 18., 128., 36.], 11.);
+        let shape = rounded([left, y - 18., 128., 36.], 11.);
         c.fill(&shape, &solid(bg, 1.));
         c.stroke(&shape, &solid(p.accent, 0.19 + hover * 0.25), 1. / c.scale);
         let fg = if self.light { 0x006a53 } else { p.accent };
-        let x = 333.;
+        let x = left + 23.;
         if good {
             check(c, x, y, fg);
         } else {
@@ -744,21 +1056,40 @@ impl View<'_> {
         } else {
             t().refresh
         };
-        c.label([343., y - 14., 84., 28.], label, -14., fg, true);
+        c.label([left + 33., y - 14., 84., 28.], label, -14., fg, true);
     }
     fn quick(&self, c: &mut Canvas, p: &Theme) {
-        c.pill([18., 235., 298., 1.], 0., p.line, 0.85);
-        for (i, &a) in QUICK.iter().enumerate() {
+        if self.layout.screen == Screen::Menu {
+            let divider = self.layout.menu_row(QUICK.len() - 1).start as f32 - 5.;
+            c.pill([18., divider, 298., 1.], 0., p.line, 0.85);
+        }
+        for (i, &a) in self.layout.menu_actions().iter().enumerate() {
             let h = self.hot(a);
-            let top = menu_top(i) as f32;
-            let y = top + 21. + if self.pressed == a { 1. } else { 0. };
+            let row = self.layout.menu_row(i);
+            let top = row.start as f32;
+            let height = (row.end - row.start) as f32;
+            let y = top + height / 2. + if self.pressed == a { 1. } else { 0. };
             let accent = if a == Action::Exit {
                 p.critical
             } else {
                 p.accent
             };
-            let fg = tint(p.muted, accent, h);
-            c.pill([10., top, 314., 42.], 11., accent, h * 0.11);
+            let chosen =
+                a == Action::SetTheme(self.theme) || (a == Action::Compact && self.layout.compact);
+            let fg = if chosen {
+                accent
+            } else {
+                tint(p.muted, accent, h)
+            };
+            c.pill(
+                [10., top, 314., height],
+                11.,
+                accent,
+                h * 0.11 + if chosen { 0.08 } else { 0. },
+            );
+            if chosen {
+                check(c, 299., y, accent);
+            }
             let x = 32.;
             let label = match a {
                 Action::Show => {
@@ -775,11 +1106,25 @@ impl View<'_> {
                     refresh_icon(c, x, y, h * 0.55, fg);
                     t().refresh
                 }
-                Action::Languages => {
-                    globe(c, x, y, fg);
-                    c.label([145., y - 13., 135., 26.], t().name, 12.5, p.muted, true);
+                Action::Compact => {
+                    view_icon(c, x, y, fg, false);
+                    t().compact
+                }
+                Action::SetTheme(mode) => {
+                    theme_icon(c, x, y, mode, fg);
+                    theme_name(mode)
+                }
+                Action::Languages | Action::Themes => {
+                    let (label, current) = if a == Action::Languages {
+                        globe(c, x, y, fg);
+                        (t().language, t().name)
+                    } else {
+                        theme_icon(c, x, y, self.theme, fg);
+                        (t().theme, theme_name(self.theme))
+                    };
+                    c.label([145., y - 13., 135., 26.], current, 12.5, p.muted, true);
                     c.line(&[(297., y - 4.), (301., y), (297., y + 4.)], 1.6, fg);
-                    t().language
+                    label
                 }
                 Action::Startup => {
                     c.stroke(
@@ -830,7 +1175,8 @@ impl View<'_> {
                     y - 14.,
                     match a {
                         Action::Startup if self.startup.is_some() => 211.,
-                        Action::Languages => 90.,
+                        Action::Languages | Action::Themes => 90.,
+                        Action::Compact | Action::SetTheme(_) => 222.,
                         _ => 260.,
                     },
                     28.,
@@ -903,16 +1249,13 @@ impl View<'_> {
         self.header(&mut c, p);
         if l.screen == Screen::Languages {
             self.languages(&mut c, p);
-        } else if l.screen == Screen::Menu {
+        } else if !l.menu_actions().is_empty() {
             self.quick(&mut c, p);
         } else {
             if data.devices.is_empty() {
-                c.pill(
-                    [14., HEADER as f32, WIDTH as f32 - 28., 104.],
-                    15.,
-                    p.surface,
-                    1.,
-                );
+                let y = if l.compact { LIST_HEADER } else { HEADER } as f32;
+                let width = l.width as f32;
+                c.pill([14., y, width - 28., 104.], 15., p.surface, 1.);
                 let (title, note) = if data.time.is_empty() {
                     (t().checking, t().searching)
                 } else if let Some(error) = data.errors.first() {
@@ -920,29 +1263,20 @@ impl View<'_> {
                 } else {
                     (t().empty, t().connect)
                 };
-                c.label(
-                    [24., 94., WIDTH as f32 - 48., 26.],
-                    title,
-                    -16.,
-                    p.text,
-                    true,
-                );
-                c.label(
-                    [24., 123., WIDTH as f32 - 48., 24.],
-                    note,
-                    13.5,
-                    p.muted,
-                    true,
-                );
-            }
-            for (i, d) in data
-                .devices
-                .iter()
-                .skip(l.page * l.rows)
-                .take(l.rows)
-                .enumerate()
-            {
-                self.device(&mut c, p, d, i);
+                c.label([24., y + 26., width - 48., 26.], title, -16., p.text, true);
+                c.label([24., y + 55., width - 48., 24.], note, 13.5, p.muted, true);
+            } else if l.compact {
+                self.compact_list(&mut c, p, &data.devices);
+            } else {
+                for (i, d) in data
+                    .devices
+                    .iter()
+                    .skip(l.page * l.rows)
+                    .take(l.rows)
+                    .enumerate()
+                {
+                    self.device(&mut c, p, d, i);
+                }
             }
             self.footer(&mut c, p, data);
         }
@@ -959,6 +1293,8 @@ mod tests {
         motion.open(0, true);
         let sample = Reading {
             devices: vec![Device {
+                id: crate::DeviceId::Hid(vec![1]),
+                last_seen: None,
                 name: "Logitech MX Keys S".into(),
                 kind: None,
                 link: Link::Radio,
@@ -968,11 +1304,12 @@ mod tests {
             time: "12:05:00".into(),
             ..Reading::default()
         };
-        let layout = Layout::new(1, 0, 96, 800);
-        let draw = |light, now| {
+        let draw = |compact, light, now| {
+            let layout = Layout::new(1, 0, 96, 800, compact);
             let mut frame = View {
                 layout,
                 light,
+                theme: ThemeMode::System,
                 pending: false,
                 motion: &motion,
                 now,
@@ -985,37 +1322,80 @@ mod tests {
             assert_eq!(frame.size.cy, layout.px(layout.height + 2 * SHADOW));
             frame.bytes().to_vec()
         };
-        let dark = draw(false, 1200);
-        let light = draw(true, 1200);
-        assert!(dark != light);
-        for (is_light, settled) in [(false, dark), (true, light)] {
-            assert!(draw(is_light, 390) != settled);
-            assert!(draw(is_light, 1600) == settled);
+        for compact in [false, true] {
+            let dark = draw(compact, false, 1200);
+            let light = draw(compact, true, 1200);
+            assert!(dark != light);
+            for (is_light, settled) in [(false, dark), (true, light)] {
+                assert!(draw(compact, is_light, 390) != settled);
+                assert!(draw(compact, is_light, 1600) == settled);
+            }
+        }
+    }
+
+    #[test]
+    fn compact_paging_handles_empty_and_partial_pages() {
+        let layout = |n, page| Layout::new(n, page, 96, 900, true);
+        let full = layout(24, 0);
+        assert_eq!((full.rows, full.pages), (12, 2));
+        let balanced = layout(13, 0);
+        assert_eq!((balanced.rows, balanced.pages), (7, 2));
+        let last = layout(13, 9);
+        assert_eq!(last.page, 1);
+        assert_eq!(last.height, balanced.height);
+        assert_eq!(layout(3, 0).height, layout(1, 0).height + 2 * LIST_ROW);
+        assert!(layout(3, 0).height < Layout::new(3, 0, 96, 900, false).height);
+        let first = LIST_HEADER + LIST_ROW / 2 + SHADOW;
+        assert_eq!(last.hit(100, first), Action::Device(0));
+        assert_eq!(last.hit(100, first + 5 * LIST_ROW), Action::Device(5));
+        assert_eq!(layout(0, 99).hit(100, first), Action::None);
+        assert_eq!(full.cycle(Action::Next, 1), Action::Compact);
+        assert_eq!(last.cycle(Action::Compact, 1), Action::More);
+    }
+
+    #[test]
+    fn appearance_controls_fit_short_displays_and_work_with_the_keyboard() {
+        assert!(light_theme(ThemeMode::Light));
+        assert!(!light_theme(ThemeMode::Dark));
+        for dpi in [96, 120, 144, 192] {
+            for layout in [Layout::menu(dpi, true, 620), Layout::themes(dpi)] {
+                assert!(layout.px(layout.height + 2 * SHADOW) <= 620);
+                let mut focus = Action::None;
+                for (i, &action) in layout.menu_actions().iter().enumerate() {
+                    focus = layout.cycle(focus, 1);
+                    assert_eq!(focus, action);
+                    let row = layout.menu_row(i);
+                    let x = layout.px(160 + SHADOW);
+                    let y = layout.px((row.start + row.end) / 2 + SHADOW);
+                    assert_eq!(layout.hit(x, y), action);
+                }
+            }
         }
     }
 
     #[test]
     fn buttons_match_their_painted_centers() {
         for dpi in [96, 120, 144, 168, 192] {
-            let l = Layout::new(9, 99, dpi, 850 * dpi as i32 / 96);
+            let l = Layout::new(9, 99, dpi, 850 * dpi as i32 / 96, false);
             assert_eq!(l.pages, 2);
             assert_eq!(l.page, 1);
             let px = |v: i32| l.px(v + SHADOW);
             for (x, y, action) in [
                 (380, 34, Action::More),
                 (422, 34, Action::Close),
-                (253, 35, Action::Prev),
-                (325, 30, Action::Next),
+                (226, 35, Action::Prev),
+                (303, 30, Action::Next),
+                (342, 34, Action::Compact),
                 (374, l.height - 30, Action::Refresh),
                 (154, 120, Action::Device(0)),
             ] {
                 assert_eq!(l.hit(px(x), px(y)), action);
             }
-            let m = Layout::menu(dpi);
+            let m = Layout::menu(dpi, false, 1200);
             for (i, act) in QUICK.iter().enumerate() {
-                assert_eq!(m.hit(px(152), px(menu_top(i) + 21)), *act);
+                assert_eq!(m.hit(px(152), px(m.menu_row(i).start + 21)), *act);
             }
-            assert_eq!(m.cycle(Action::Startup, -1), Action::Refresh);
+            assert_eq!(m.cycle(Action::Compact, -1), Action::Refresh);
             assert_eq!(m.cycle(Action::Exit, 1), Action::Show);
         }
     }

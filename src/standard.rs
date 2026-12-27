@@ -114,6 +114,8 @@ pub fn scan(api: &HidApi) -> Vec<Device> {
                     format!("HID {:04X}:{:04X}", info.vendor_id(), info.product_id())
                 });
             Some(Device {
+                id: crate::DeviceId::Hid(info.path().to_bytes().to_vec()),
+                last_seen: None,
                 name,
                 kind: None,
                 link: Link::Usb,
